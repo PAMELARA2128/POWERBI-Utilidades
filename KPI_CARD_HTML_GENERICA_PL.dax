@@ -1,0 +1,222 @@
+KPI_CARD_HTML_GENERICA_PL = 
+// ========================================
+//  Configuración: títulos, unidades, etiquetas, iconos
+// ========================================
+VAR Titulo_Linea1    = "Titulo Linea1"
+VAR Titulo_Linea2    = "Titulo Linea2"
+VAR Unidad_Corta     = "unidad medida"            // ej: μg/Nm³, US$, ton, horas, etc.
+VAR Etiqueta_Limite  = "Target YTD"               // ej: Budget YTD, Límite normativo
+VAR Icono_Emoji      = "📊"                       // Icono configurado por el usuario.
+
+// ========================================
+//  Cambiar el sentido del KPI
+// ========================================
+// TRUE  -> más alto es peor (gastos, contaminantes, consumos unitarios, costos).
+// FALSE -> más alto es mejor (producción, ventas, eficiencia, recuperación).
+VAR EsKPI_Sobre_Limite_BAD = TRUE()
+
+// ========================================
+//  Margen entre ALERTA (amarillo) y CRÍTICO (rojo)
+// ========================================
+VAR MargenAlertaPct = 3      // 3% o lo que definas.
+
+// ========================================
+// VALORES BASE – medidas DAX para Actual/Real y Target/Budget
+// ========================================
+VAR ValorActual = ROUND( [KPI_YTD_Actual], 0 )     // YTD Actual
+VAR Limite      = ROUND( [KPI_YTD_Target], 0 )     // Target/Budget YTD
+VAR TieneDatos  = NOT ISBLANK( ValorActual ) && NOT ISBLANK( Limite )
+
+// ========================================
+// DESVIACIONES: valor absoluto y %
+// ========================================
+VAR Desviacion =
+    IF( TieneDatos, ValorActual - Limite, BLANK() )
+
+VAR DesviacionPct =
+    IF( TieneDatos, DIVIDE( Desviacion, Limite, 0 ) * 100, BLANK() )
+
+VAR UmbralSuperior = Limite * ( 1 + MargenAlertaPct / 100 )
+VAR UmbralInferior = Limite * ( 1 - MargenAlertaPct / 100 )
+
+// ========================================
+// ESTADO: CUMPLE / ALERTA / CRITICO
+// ========================================
+VAR Estado =
+    IF(
+        NOT TieneDatos,
+        "SIN_DATOS",
+        IF(
+            EsKPI_Sobre_Limite_BAD,
+            // CASO 1: MÁS ALTO ES PEOR (costos, emisiones, consumos)
+            SWITCH(
+                TRUE(),
+                ValorActual <= Limite,         "CUMPLE",
+                ValorActual <= UmbralSuperior, "ALERTA",
+                TRUE(),                        "CRITICO"
+            ),
+            // CASO 2: MÁS ALTO ES MEJOR (producción, ventas, eficiencia)
+            SWITCH(
+                TRUE(),
+                ValorActual >= Limite,         "CUMPLE",
+                ValorActual >= UmbralInferior, "ALERTA",
+                TRUE(),                        "CRITICO"
+            )
+        )
+    )
+
+VAR EsCumplimiento = Estado = "CUMPLE"
+
+// ========================================
+// COLORES SEGÚN ESTADO
+// ========================================
+VAR ColorFondo =
+    SWITCH(
+        Estado,
+        "CUMPLE",  "#ffffff",   // Blanco
+        "ALERTA",  "#fffbf0",   // Amarillo muy claro
+        "CRITICO", "#fff5f5",   // Rojo muy claro
+        "#ffffff"
+    )
+
+VAR ColorBorde =
+    SWITCH(
+        Estado,
+        "CUMPLE",  "#e5e7eb",
+        "ALERTA",  "#fbbf24",
+        "CRITICO", "#fca5a5",
+        "#e5e7eb"
+    )
+
+VAR ColorValor =
+    SWITCH(
+        Estado,
+        "CUMPLE",  "#1e293b",
+        "ALERTA",  "#92400e",
+        "CRITICO", "#dc2626",
+        "#1e293b"
+    )
+
+VAR ColorIndicador =
+    SWITCH(
+        Estado,
+        "CUMPLE",  "#22c55e",
+        "ALERTA",  "#fbbf24",
+        "CRITICO", "#ef4444",
+        "#6b7280"
+    )
+
+VAR ColorSombraIndicador =
+    SWITCH(
+        Estado,
+        "CUMPLE",  "rgba(34, 197, 94, 0.2)",
+        "ALERTA",  "rgba(251, 191, 36, 0.2)",
+        "CRITICO", "rgba(239, 68, 68, 0.2)",
+        "rgba(107, 114, 128, 0.2)"
+    )
+
+VAR ColorTextoDesviacion =
+    SWITCH(
+        Estado,
+        "CUMPLE",  "#16a34a",
+        "ALERTA",  "#d97706",
+        "CRITICO", "#dc2626",
+        "#6b7280"
+    )
+
+// ========================================
+// FECHA – ajustar a tu tabla donde tengas fechas del KPI
+// ========================================
+VAR UltimaFechaConDatos =
+    CALCULATE(
+        MAX( 'Fact_KPI'[Date] ),
+        REMOVEFILTERS( 'Fact_KPI' )
+    )
+
+VAR FechaTexto =
+    IF(
+        NOT ISBLANK( UltimaFechaConDatos ),
+        FORMAT( UltimaFechaConDatos, "MMMM YYYY" ),
+        "Sin datos"
+    )
+
+VAR SignoDesviacion =
+    IF( TieneDatos, IF( Desviacion >= 0, "+", "" ), "" )
+
+VAR TextoValor =
+    IF( TieneDatos, FORMAT( ValorActual, "#,##0" ), "--" )
+
+VAR TextoLimite =
+    IF( TieneDatos, FORMAT( Limite, "#,##0" ), "--" )
+
+VAR TextoDesviacion =
+    IF( TieneDatos, SignoDesviacion & FORMAT( Desviacion, "#,##0" ), "--" )
+
+VAR TextoPorcentaje =
+    IF( TieneDatos, FORMAT( DesviacionPct / 100, "+0.0%;-0.0%" ), "" )
+
+// ========================================
+// HTML – Diseño de la tarjeta KPI
+// ========================================
+RETURN
+"<style>
+@keyframes pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.1); opacity: 0.8; }
+}
+</style>
+<div style='
+    width: 100%; height: 100%;
+    background: " & ColorFondo & ";
+    border-radius: 16px;
+    border: 2px solid " & ColorBorde & ";
+    padding: 20px;
+    font-family: ""Segoe UI"", Arial, sans-serif;
+    box-sizing: border-box;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+'>
+    <div style='display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 9px;'>
+        <div style='display: flex; gap: 12px;'>
+            <div style='width: 44px; height: 44px; background: rgba(100, 116, 139, 0.08); border-radius: 10px;
+                        display: flex; align-items: center; justify-content: center; font-size: 20px;'>
+                " & Icono_Emoji & "
+            </div>
+            <div>
+                <div style='font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b;'>
+                    " & Titulo_Linea1 & "
+                </div>
+                <div style='font-size: 15px; font-weight: 700; color: #1e293b;'>
+                    " & Titulo_Linea2 & "
+                </div>
+            </div>
+        </div>
+        <div style='width: 16px; height: 16px; background: " & ColorIndicador & "; border-radius: 50%;
+                    box-shadow: 0 0 0 4px " & ColorSombraIndicador & ";
+                    animation: pulse 2s ease-in-out infinite;'>
+        </div>
+    </div>
+   
+    <div style='display: flex; align-items: baseline; gap: 8px; margin-top: 8px; margin-bottom: 6px;'>
+        <div style='font-size: 64px; font-weight: 700; color: " & ColorValor & "; line-height: 1;'>
+            " & TextoValor & "
+        </div>
+        <div style='font-size: 20px; font-weight: 600; color: " & ColorValor & "; opacity: 0.8;'>
+            " & Unidad_Corta & "
+        </div>
+    </div>
+   
+    <div style='font-size: 15px; color: #64748b; font-weight: 500; margin-bottom: 12px;'>
+        Promedio YTD - " & FechaTexto & "
+    </div>
+   
+    <div style='font-size: 14px; color: #475569; font-weight: 500; margin-top: 6px;'>
+        <span>
+            <span style='color: #1e293b; font-weight: 600;'>" & Etiqueta_Limite & ":</span>
+            " & TextoLimite & " " & Unidad_Corta & "
+        </span>
+        <span style='color: #94a3b8; margin: 0 4px;'>|</span>
+        <span style='color: " & ColorTextoDesviacion & "; font-weight: 600;'>
+            " & TextoDesviacion & " " & Unidad_Corta & " (" & TextoPorcentaje & ")
+        </span>
+    </div>
+</div>"
